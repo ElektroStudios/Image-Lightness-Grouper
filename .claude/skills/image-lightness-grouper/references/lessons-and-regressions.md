@@ -1,0 +1,23 @@
+# Historical lessons and current audit candidates
+
+## Provenance and isolation
+- Attached 132-line conversation is about **Image Lightness Organizer**, the old console predecessor. Its mathematical, pixel and counter lessons were compared against current ILG Core; its old MSTest setup, net8 surrogate, executable names, older exit codes, extended-path APIs and release numbering do not define ILG. Earlier shared discussion of the GUI migration is relevant only where actual ILG code and commits corroborate it. Do not import other image grouping algorithms or settings.
+- Initial release `4e4cfab`; `1b2b76a` adds GUI/CLI/Core separation and documented CLI; `4004abc` explicit help parsing loop; `4d87565` removes dylib from output. Actual current checkout wins over transcript or old commit body.
+
+## Regressions to prevent
+- Black versus near-black used inconsistent `%` naming; steps not dividing 100 overlapped. Keep one formatter, rounded integer bucket and capped last range. Preserve separate independent reference tests.
+- Old Skia path darkened semi-transparent pixels through premultiplication, relied on platform channel order, decoded twice and ignored failed decode. Preserve explicit BGRA8888 Unpremul, row strides, status checks and resource release. Alpha threshold must use <, not <=. Preserve zero-included-pixel behavior.
+- Old parallel counters used += across workers. Keep atomic counters and truthful summary. Predecessor extended-path errors are lessons to validate, not evidence that ILG exposes the same helpers.
+- A renamed output folder used to allow recursive regrouping. Generate all range names from constants, skip everywhere and reject target/ancestor matches. Keep fixed output name @Grouped by lightness, no configurable folder UI. No overwrite; conflict leaves source in place.
+- GUI progress once posted per-file messages and starved paint/input; keep queued, batched processing. Do not recreate stale 100% progress on new invalid run, change colors mid-run or horizontal caret-follow scroll. Preserve native child tooltips, numeric values and actual font-derived input heights, not unchanged bounds assignment.
+- WinExe console mode caused no output, giant help dialogs, wrong exit behavior; separate real CLI, no /group switch, no CLI message boxes. Preserve shared startup arguments, caret at path end, Help > Command-Line Reference, full header and real executable tests. Missing native DLL must not silently pass startup just because GDI+ formats work.
+
+## Current static audit candidates (not reproduced, not requirements)
+1. High: MoveToRangeFolder creates/follows existing output/range paths without validating physical containment; selected root can itself be a junction, and file reparse points are not filtered. Scan exclusion alone does not ensure destination integrity. Also source can be replaced between decode and move. Investigate with owned temp fixtures and identity checks, not destructive real-data tests.
+2. High: Decode dimensions are unbounded and automatic 1 GiB/thread is heuristic; manual parallelism up to 256 bypasses memory/CPU caps on x64. Skia keeps decoded SKBitmap plus GDI bitmap simultaneously, and stride offsets use Integer arithmetic. Verify allocation/overflow bounds and large-image memory before changing performance policy. Current negative stride rejection must not become unsafe pointer arithmetic.
+3. Medium: cancellation checks between directories/parallel iterations, not in all enumeration loops or pixel decode; cancellation may wait for long native work. CLI second Ctrl+C is abrupt by design; explicitly distinguish partial results and no rollback.
+4. Medium: name-conflict File.Exists/File.Move race currently counts as generic failure if destination appears after check; preserve original files and report correct category if improving. Unauthorized child warnings and empty scans may still yield exit 0; explain scope rather than claiming all files moved.
+5. Medium: BufferedProgress.DrainTo drains until empty and log retains history; sustained producers/large RTF theme redraw can cause lag/memory growth. Measure before optimizing. `ImageGroupingSummary` adds Integer counts before validation; extreme invalid inputs can overflow instead of documented argument exception.
+6. Medium: CommandLineProcessTests reads stdout synchronously before WaitForExit timeout; blocked stdout can prevent reaching timeout. Fix harness with concurrent reads/bounded wait and owned-child cleanup when relevant. Native load smoke test and AVIF routing/corrupt tests do not establish valid AVIF pixel decoding.
+
+Do not repair unrelated candidates in a scoped task without authorization; reproduce, write regression tests, preserve behavior and document limitations.
