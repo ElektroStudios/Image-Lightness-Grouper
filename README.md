@@ -201,6 +201,7 @@ This work relies on the following technologies and libraries:
  - [.NET Framework](https://dotnet.microsoft.com/en-us/download/dotnet-framework)
  - [Ookii.Dialogs.WinForms](https://github.com/ookii-dialogs/ookii-dialogs-winforms)
  - [SkiaSharp](https://github.com/mono/SkiaSharp)
+ - [Skia Graphics Library](https://skia.org/) — the native graphics engine behind SkiaSharp, developed by the Skia contributors and sponsored by Google.
 
 ## ⚠️ Disclaimer
 
