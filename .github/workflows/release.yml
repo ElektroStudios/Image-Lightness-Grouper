@@ -85,7 +85,6 @@ jobs:
         run: |
           import os
           import shutil
-          import zipfile
           from pathlib import Path
 
           workspace = Path(os.environ['GITHUB_WORKSPACE'])
@@ -125,12 +124,12 @@ jobs:
                   else:
                       shutil.copy2(path, destination)
 
-          # The original installer launches this helper from its shortcuts and Run
-          # section. It exists only in the tracked ZIP; retain its exact bytes.
+          # The installer launches this tracked helper from its shortcuts and Run
+          # section. Stage it directly from the Scripts directory.
           helper = 'Image Lightness Grouper.CLI.Help.cmd'
-          archive_path = workspace / '# Inno Setup Source-Code.zip'
-          with zipfile.ZipFile(archive_path) as archive:
-              data = archive.read(f'{{app}}/{helper}')
+          data = (workspace / 'Scripts' / helper).read_bytes()
+          if not data:
+              raise ValueError(f'Empty tracked CLI helper: {helper}')
           destination = target / helper
           if destination.exists():
               if not destination.is_file() or destination.read_bytes() != data:
@@ -211,7 +210,7 @@ jobs:
 
       # Replace legacy binaries; retain the original CLI help script staged above.
       # The tracked installer archive and architecture-specific ISS rules are unchanged.
-      replace-app-payload: true
+      replace-app-payload: false
 
       # Exclude PDB symbols and assembly XML documentation from both packages.
       # Preserve EXE.config files, native libraries and all required dependencies.
