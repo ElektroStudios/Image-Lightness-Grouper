@@ -66,19 +66,34 @@ jobs:
               throw "Test project build failed: $LASTEXITCODE"
           }
 
-      - name: Run .NET Framework unit tests
+      - name: Run unit tests
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # Use the same native xUnit v3 test executable as AppVeyor.
-          $testRunner = 'Source/Image Lightness Grouper.Tests/bin/Release/net48/win-x64/Image Lightness Grouper.Tests.exe'
-          if (-not (Test-Path -LiteralPath $testRunner -PathType Leaf)) {
-              throw "Missing test executable: $testRunner"
+          $testProject = 'Source/Image Lightness Grouper.Tests/Image Lightness Grouper.Tests.vbproj'
+
+          # Resolve the actual test output from the evaluated project.
+          $testRunner = (& msbuild.exe $testProject -nologo -p:Configuration=Release -getProperty:TargetPath | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $testRunner -PathType Leaf)) {
+              throw "Cannot resolve built test runner: $testRunner"
           }
-          & $testRunner
+
+          if ([IO.Path]::GetExtension($testRunner) -ieq '.dll') {
+              & dotnet exec $testRunner
+          } else {
+              & $testRunner
+          }
           if ($LASTEXITCODE -ne 0) {
               throw "Unit tests failed: $LASTEXITCODE"
           }
+
+          # Resolve the CLI output directory without embedding a target framework.
+          $cliProject = 'Source/Image Lightness Grouper.CLI/Image Lightness Grouper.CLI.vbproj'
+          $cliTarget = (& msbuild.exe $cliProject -nologo -p:Configuration=Release -getProperty:TargetPath | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $cliTarget -PathType Leaf)) {
+              throw "Cannot resolve built CLI output: $cliTarget"
+          }
+          "CLI_OUTPUT_DIRECTORY=$([IO.Path]::GetDirectoryName($cliTarget))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Stage GUI and CLI application binaries
         shell: python
@@ -90,7 +105,7 @@ jobs:
           workspace = Path(os.environ['GITHUB_WORKSPACE'])
           target = Path(os.environ['RUNNER_TEMP']) / 'application'
           gui = workspace / 'Source/Image Lightness Grouper/bin/Release'
-          cli = workspace / 'Source/Image Lightness Grouper.CLI/bin/Release/net48'
+          cli = Path(os.environ['CLI_OUTPUT_DIRECTORY'])
           target.mkdir()
 
           # Both executables must share one distribution root with Core and SkiaSharp.
