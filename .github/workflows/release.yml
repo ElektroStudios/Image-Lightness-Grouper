@@ -233,8 +233,8 @@ jobs:
 
       # Product name and filename templates for the two public release assets.
       asset-prefix: 'Image Lightness Grouper'
-      installer-name-format: '{prefix} v{version} SETUP.exe'
-      archive-name-format: '{prefix} v{version} PORTABLE.zip'
+      installer-name-format: '{prefix} {version} SETUP.exe'
+      archive-name-format: '{prefix} {version} PORTABLE.zip'
 
       # Name of the intermediate artifact containing both applications.
       artifact-name: application
