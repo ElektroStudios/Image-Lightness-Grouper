@@ -1,6 +1,6 @@
 ﻿# Image Lightness Grouper Change Log 📋
 
-## v1.1
+## v1.2
  - Test draft note.
 
 ## v1.1
