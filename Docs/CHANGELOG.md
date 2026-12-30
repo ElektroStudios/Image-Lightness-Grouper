@@ -1,6 +1,9 @@
 ﻿# Image Lightness Grouper Change Log 📋
 
-## v1.1 🔄
+## v1.1
+ - Test draft note.
+
+## v1.1
 - Added command-line support, through the new console application `Image Lightness Grouper.CLI.exe`:
   - `"Image Lightness Grouper.CLI.exe" <directory> [options]` groups the images, with the options `/recursive`, `/step:<n>`, `/alpha:<n>` and `/parallel:<n>`.
   - Every image and the final summary are written to the console, and Ctrl+C cancels the operation.
@@ -11,5 +14,5 @@
 - The shared logic now lives in the new `Image Lightness Grouper.Core.dll` library, used by both applications.
 - The final summary of the main window and of the command line share the same format.
 
-## v1.0 🔄
+## v1.0
 Initial Release.
