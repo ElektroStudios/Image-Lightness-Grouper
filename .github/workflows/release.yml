@@ -1,0 +1,229 @@
+# Build and test both Windows applications and prepare their shared Inno Setup distribution.
+# Releases are never published automatically; draft mode requires manual publication.
+name: Publish Release
+
+on:
+  # Expose the Run workflow button in the GitHub Actions interface.
+  workflow_dispatch:
+    inputs:
+      # build-only: generate downloadable files without creating a tag or release.
+      # draft: create a draft release for manual review and publication.
+      mode:
+        description: Publication mode
+        type: choice
+        required: true
+        default: build-only
+        options:
+          - build-only
+          - draft
+
+# Default to read-only access.
+permissions:
+  contents: read
+
+jobs:
+  # Follow the existing AppVeyor restore, build and test procedure.
+  build:
+    runs-on: windows-2025-vs2026
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          submodules: recursive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2.0.0
+
+      - name: Restore and build solution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $solution = 'Source/Image Lightness Grouper.slnx'
+          $testProject = 'Source/Image Lightness Grouper.Tests/Image Lightness Grouper.Tests.vbproj'
+
+          # Preserve the four-project solution and the original resource configuration.
+          & dotnet nuget locals all --clear
+          if ($LASTEXITCODE -ne 0) {
+              throw "NuGet cache cleanup failed: $LASTEXITCODE"
+          }
+
+          & nuget.exe restore $solution
+          if ($LASTEXITCODE -ne 0) {
+              throw "NuGet restore failed: $LASTEXITCODE"
+          }
+
+          # Run the actual MSBuild targets, including SkiaSharp post-build cleanup.
+          & msbuild.exe $solution /p:Configuration=Release /maxcpucount
+          if ($LASTEXITCODE -ne 0) {
+              throw "Solution build failed: $LASTEXITCODE"
+          }
+
+          # AppVeyor also explicitly restores and builds the win-x64 test project.
+          & msbuild.exe $testProject /p:Configuration=Release -restore
+          if ($LASTEXITCODE -ne 0) {
+              throw "Test project build failed: $LASTEXITCODE"
+          }
+
+      - name: Run .NET Framework unit tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Use the same native xUnit v3 test executable as AppVeyor.
+          $testRunner = 'Source/Image Lightness Grouper.Tests/bin/Release/net48/win-x64/Image Lightness Grouper.Tests.exe'
+          if (-not (Test-Path -LiteralPath $testRunner -PathType Leaf)) {
+              throw "Missing test executable: $testRunner"
+          }
+          & $testRunner
+          if ($LASTEXITCODE -ne 0) {
+              throw "Unit tests failed: $LASTEXITCODE"
+          }
+
+      - name: Stage GUI and CLI application binaries
+        shell: python
+        run: |
+          import os
+          import shutil
+          import zipfile
+          from pathlib import Path
+
+          workspace = Path(os.environ['GITHUB_WORKSPACE'])
+          target = Path(os.environ['RUNNER_TEMP']) / 'application'
+          gui = workspace / 'Source/Image Lightness Grouper/bin/Release'
+          cli = workspace / 'Source/Image Lightness Grouper.CLI/bin/Release/net48'
+          target.mkdir()
+
+          # Both executables must share one distribution root with Core and SkiaSharp.
+          # The GUI contains additional dependencies; merge the CLI output without
+          # silently overwriting a different assembly or resource.
+          for source, executable in (
+              (gui, 'Image Lightness Grouper.exe'),
+              (cli, 'Image Lightness Grouper.CLI.exe'),
+          ):
+              if not (source / executable).is_file():
+                  raise FileNotFoundError(f'Missing executable: {source / executable}')
+              for native in ('x86/libSkiaSharp.dll', 'x64/libSkiaSharp.dll'):
+                  if not (source / native).is_file():
+                      raise FileNotFoundError(f'Missing native library: {source / native}')
+              for path in sorted(source.rglob('*')):
+                  relative = path.relative_to(source)
+                  # Respect RemoveUnusedSkiaSharpArm64Library in all production
+                  # projects, even if a package target has copied these files again.
+                  if any(part.casefold() in ('arm64', 'win-arm64') for part in relative.parts):
+                      continue
+                  if path.name.casefold() == 'libskiasharp.dylib':
+                      continue
+                  destination = target / relative
+                  if path.is_dir():
+                      destination.mkdir(parents=True, exist_ok=True)
+                      continue
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  if destination.exists():
+                      if not destination.is_file() or destination.read_bytes() != path.read_bytes():
+                          raise ValueError(f'Conflicting GUI and CLI output: {relative}')
+                  else:
+                      shutil.copy2(path, destination)
+
+          # The original installer launches this helper from its shortcuts and Run
+          # section. It exists only in the tracked ZIP; retain its exact bytes.
+          helper = 'Image Lightness Grouper.CLI.Help.cmd'
+          archive_path = workspace / '# Inno Setup Source-Code.zip'
+          with zipfile.ZipFile(archive_path) as archive:
+              data = archive.read(f'{{app}}/{helper}')
+          destination = target / helper
+          if destination.exists():
+              if not destination.is_file() or destination.read_bytes() != data:
+                  raise ValueError(f'Conflicting CLI helper: {helper}')
+          else:
+              destination.write_bytes(data)
+
+          # Validate the combined application against the original distribution layout.
+          required = (
+              'Image Lightness Grouper.exe',
+              'Image Lightness Grouper.exe.config',
+              'Image Lightness Grouper.CLI.exe',
+              'Image Lightness Grouper.CLI.exe.config',
+              'Image Lightness Grouper.CLI.Help.cmd',
+              'Image Lightness Grouper.Core.dll',
+              'Microsoft.Bcl.HashCode.dll',
+              'Ookii.Dialogs.WinForms.dll',
+              'SkiaSharp.dll',
+              'System.Buffers.dll',
+              'System.Collections.Immutable.dll',
+              'System.Formats.Nrbf.dll',
+              'System.Memory.dll',
+              'System.Numerics.Vectors.dll',
+              'System.Reflection.Metadata.dll',
+              'System.Resources.Extensions.dll',
+              'System.Runtime.CompilerServices.Unsafe.dll',
+              'x86/libSkiaSharp.dll',
+              'x64/libSkiaSharp.dll',
+          )
+          for name in required:
+              if not (target / name).is_file():
+                  raise FileNotFoundError(f'Required distribution file missing: {name}')
+          print('Staged combined GUI and CLI distribution with x86/x64 native libraries.')
+
+      - name: Verify packaged CLI help
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = Join-Path $env:RUNNER_TEMP 'application'
+          $cli = Join-Path $target 'Image Lightness Grouper.CLI.exe'
+
+          # Exercise the actual merged application without modifying image files.
+          Push-Location -LiteralPath $target
+          try {
+              & $cli '/?'
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Staged CLI help failed: $LASTEXITCODE"
+              }
+          } finally {
+              Pop-Location
+          }
+
+      - name: Upload application binaries
+        uses: actions/upload-artifact@v4
+        with:
+          # Intermediate artifact consumed by the reusable release workflow.
+          name: application
+          path: ${{ runner.temp }}/application/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  # Package the tested applications and optionally create a draft release.
+  release:
+    needs: build
+    permissions:
+      contents: write
+    uses: ElektroStudios/Reusable-Workflows/.github/workflows/inno-setup-release.yml@main
+    with:
+      # Exact repository-relative name of the original Inno Setup source archive.
+      installer-archive: '# Inno Setup Source-Code.zip'
+
+      # Repository-relative path to the version-specific release notes.
+      changelog-path: 'Docs/CHANGELOG.md'
+
+      # The GUI Windows FileVersion determines the distribution version.
+      executable: 'Image Lightness Grouper.exe'
+
+      # Replace legacy binaries; retain the original CLI help script staged above.
+      # The tracked installer archive and architecture-specific ISS rules are unchanged.
+      replace-app-payload: true
+
+      # Exclude PDB symbols and assembly XML documentation from both packages.
+      # Preserve EXE.config files, native libraries and all required dependencies.
+      remove-dotnet-development-files: true
+
+      # Product name and filename templates for the two public release assets.
+      asset-prefix: 'Image Lightness Grouper'
+      installer-name-format: '{prefix} v{version} SETUP.exe'
+      archive-name-format: '{prefix} v{version} PORTABLE.zip'
+
+      # Name of the intermediate artifact containing both applications.
+      artifact-name: application
+
+      # Both modes always generate the installer and application ZIP.
+      mode: ${{ inputs.mode }}
